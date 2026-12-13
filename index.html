@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GemBG — Minimalist Background Remover</title>
+  <style>
+    :root {
+      --bg: #fafafa;
+      --surface: #ffffff;
+      --border: #e5e5e5;
+      --text: #171717;
+      --muted: #737373;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 2.5rem 1.25rem;
+    }
+
+    main {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      flex-direction: column;
+      gap: 1.25rem;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 0.5rem;
+    }
+
+    header h1 {
+      font-size: 1.25rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    .dropzone {
+      background: var(--surface);
+      border: 1px dashed #d4d4d4;
+      border-radius: 12px;
+      padding: 1.75rem 1rem;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    .dropzone:hover,
+    .dropzone.dragover {
+      border-color: var(--text);
+      background: #f5f5f5;
+    }
+
+    .dropzone p {
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+
+    .dropzone span {
+      display: block;
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-top: 0.25rem;
+    }
+
+    .bg-toggle {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.5rem;
+      background: #efefef;
+      padding: 0.25rem;
+      border-radius: 10px;
+    }
+
+    .bg-option {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.5rem;
+      padding: 0.6rem;
+      border: none;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .bg-option.active {
+      background: var(--surface);
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+    }
+
+    .swatch {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      border: 1px solid rgba(0, 0, 0, 0.15);
+    }
+
+    .preview-area {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      min-height: 320px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      overflow: hidden;
+    }
+
+    #resultImage {
+      max-width: 100%;
+      max-height: 460px;
+      border-radius: 6px;
+      display: block;
+      /* Enables native iOS long-press "Save to Photos" */
+      -webkit-touch-callout: default;
+      user-select: auto;
+    }
+
+    .status {
+      font-size: 0.82rem;
+      color: var(--muted);
+      text-align: center;
+      min-height: 1.2rem;
+    }
+
+    .spinner {
+      width: 24px;
+      height: 24px;
+      border: 2px solid #e5e5e5;
+      border-top-color: var(--text);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      margin: 0 auto 0.6rem;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .hidden {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+
+  <main>
+    <header>
+      <h1>Background Remover</h1>
+    </header>
+
+    <div class="dropzone" id="dropzone">
+      <p>Tap or drop an image</p>
+      <span>JPG, PNG, WebP</span>
+      <input type="file" id="fileInput" accept="image/*" class="hidden" />
+    </div>
+
+    <div class="bg-toggle">
+      <button class="bg-option active" data-color="#FFFFFF">
+        <span class="swatch" style="background: #FFFFFF;"></span>
+        White
+      </button>
+      <button class="bg-option" data-color="#D8D8D8">
+        <span class="swatch" style="background: #D8D8D8;"></span>
+        Light Grey
+      </button>
+    </div>
+
+    <div class="preview-area">
+      <p id="placeholderText" style="font-size: 0.85rem; color: var(--muted);">Preview</p>
+      
+      <div id="loader" class="hidden" style="text-align: center;">
+        <div class="spinner"></div>
+        <p style="font-size: 0.82rem; color: var(--muted);">Processing...</p>
+      </div>
+
+      <!-- Real <img> tag so iPhone users can press & hold to save -->
+      <img id="resultImage" class="hidden" alt="Processed gemstone" />
+    </div>
+
+    <p class="status" id="statusText"></p>
+
+    <!-- Hidden canvas used only for compositing -->
+    <canvas id="workCanvas" class="hidden"></canvas>
+  </main>
+
+  <script type="module">
+    import { removeBackground } from "https://esm.sh/@imgly/background-removal@1.4.5";
+
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const statusText = document.getElementById("statusText");
+    const placeholderText = document.getElementById("placeholderText");
+    const loader = document.getElementById("loader");
+    const resultImage = document.getElementById("resultImage");
+    const canvas = document.getElementById("workCanvas");
+    const ctx = canvas.getContext("2d");
+    const bgButtons = document.querySelectorAll(".bg-option");
+
+    let currentColor = "#FFFFFF";
+    let foregroundImg = null;
+
+    // Upload triggers
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener("change", (e) => {
+      if (e.target.files.length) handleFile(e.target.files[0]);
+    });
+
+    // Background color toggle
+    bgButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        bgButtons.forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentColor = btn.dataset.color;
+        renderImage();
+      });
+    });
+
+    // Process image
+    async function handleFile(file) {
+      if (!file.type.startsWith("image/")) {
+        statusText.textContent = "Please select a valid image.";
+        return;
+      }
+
+      placeholderText.classList.add("hidden");
+      resultImage.classList.add("hidden");
+      loader.classList.remove("hidden");
+      statusText.textContent = "Removing background (first run takes ~15s)...";
+
+      try {
+        const blob = await removeBackground(file);
+        const url = URL.createObjectURL(blob);
+
+        const img = new Image();
+        img.onload = () => {
+          foregroundImg = img;
+          renderImage();
+          loader.classList.add("hidden");
+          resultImage.classList.remove("hidden");
+          statusText.textContent = "Press and hold the image to save.";
+          URL.revokeObjectURL(url);
+        };
+        img.src = url;
+      } catch (err) {
+        console.error(err);
+        loader.classList.add("hidden");
+        placeholderText.classList.remove("hidden");
+        statusText.textContent = "Error processing image. Run via a local server or GitHub Pages.";
+      }
+    }
+
+    // Composite onto hidden canvas and output to <img>
+    function renderImage() {
+      if (!foregroundImg) return;
+
+      canvas.width = foregroundImg.width;
+      canvas.height = foregroundImg.height;
+
+      ctx.fillStyle = currentColor;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(foregroundImg, 0, 0);
+
+      resultImage.src = canvas.toDataURL("image/jpeg", 0.95);
+    }
+  </script>
+</body>
+</html>
